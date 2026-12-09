@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M32 Control Surface</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Geist+Mono:wght@500&family=VT323&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-music@5.3.2/index.css">
+<style>
+/* VOICE: hands-on, precise, a little playful
+   IDEA: the keyboard itself, drawn as a working panel that mirrors the hardware
+   PICTURE: the dark device body: OLED, 8 knobs with value arcs, touch strips, 32 keys
+   COLOUR and TYPE: aluminium page, black hardware, orange #ff4f00 for anything moving; Geist + VT323 on the OLED
+   LAYOUT: live grand staff on top, the device under it, output scope, setup tucked away in a fold */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1d1f22);--ink:light-dark(#111214,#ececee);--mute:light-dark(#44474d,#b4b8bf);--line:light-dark(#cfd1d5,#2e3136);--hot:#ff4f00;--paper:light-dark(#ffffff,#1a1b1e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(3vw,14px);max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.head{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.05;margin:0;font-weight:700}
+.status{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute);flex-wrap:wrap}
+.led{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.led.on{background:#2bb24c}.led.err{background:#d23a2a}.led.hit{background:var(--hot);box-shadow:0 0 10px var(--hot)}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:500}
+.btn.primary{background:var(--hot);border-color:var(--hot);color:#fff}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+</style>
+<div class="band">
+<div class="head">
+  <h1>M32</h1>
+  <div class="status"><span class="led" id="led"></span><span id="stat">Looking for the keyboard…</span><label hidden><input type="checkbox" id="dawOn"></label>
+    <button class="btn" id="hidTop" hidden>Connect buttons &amp; lights</button><button class="btn primary" id="audioBtn">Enable sound</button></div>
+</div>
+
+<style>
+.dev{min-width:1000px;background:linear-gradient(#232427,#141416 60%);border-radius:14px;padding:16px 16px 0;color:#d6d8dc;box-shadow:0 30px 44px -26px #000b,inset 0 1px 0 #ffffff1c,inset 0 -10px 0 #0c0c0d}
+.top{display:grid;grid-template-columns:140px 170px minmax(0,1fr) 124px;gap:14px;align-items:start;margin-bottom:14px}
+.lbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 6px}
+.lbtns .gap{grid-column:1/-1;height:4px}
+.hb{height:20px;border-radius:3px;background:#3a3c41;box-shadow:inset 0 1px 0 #ffffff1c,0 1px 0 #000;position:relative}
+.hb.lit{background:#e9eaec;box-shadow:0 0 6px #fff4}
+.hb s{position:absolute;left:0;right:0;top:100%;font-size:12px;font-weight:500;line-height:1.35;text-decoration:none;text-align:left;color:#c4c7cc;letter-spacing:.02em;white-space:nowrap}
+.lbtns .hb{margin-bottom:15px}
+.mid{display:grid;gap:8px}
+.oled{background:#030303;border-radius:4px;height:66px;padding:5px 10px;font:20px/1.05 VT323,ui-monospace,monospace;color:#dff3ff;box-shadow:inset 0 0 0 2px #0e0f10,inset 0 0 18px #6cf2;overflow:hidden;white-space:nowrap}
+.oled div{overflow:hidden;text-overflow:ellipsis}.oled .l2{font-size:30px;color:#fff}
+.mbtns{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mbtns .hb{height:16px;font-size:10px;color:#9a9ea6;text-align:center;line-height:16px}
+.rgt{display:grid;gap:14px;justify-items:end}
+.rbtns{display:grid;grid-template-columns:repeat(3,34px);gap:6px}
+.enc{width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 42% 35%,#55585e,#1a1b1d 70%);box-shadow:0 0 0 5px #1c1d20,0 0 0 6px #393b40,0 4px 6px #0008;margin-right:22px}
+.dim{opacity:.55}
+.hb.hwlit,.octs button.hwlit{background:#f4f4f5;color:#111;box-shadow:0 0 10px #fff9;opacity:1}
+.hb.hwdim{background:#5a5d63}
+.dev.mapping [data-id]{outline:2px dashed #ff4f0099;outline-offset:2px;cursor:crosshair}
+.dev [data-id].ask{outline:3px solid var(--hot)!important;outline-offset:3px}
+.mapmsg{font-size:18px;font-weight:700;border-left:4px solid var(--hot);padding:6px 12px;margin:6px 0 10px;background:var(--bg);border-radius:0 8px 8px 0}
+.mapmsg:empty{display:none}
+.mapout{font:500 13px/1.45 "Geist Mono",monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:0 0 10px}
+.mapout:empty{display:none}
+.hb[data-c],.lbtns .hb,.mbtns .hb{cursor:pointer}.hb.flash{background:#fff;box-shadow:0 0 10px #fff8}.hb.on{background:var(--hot);box-shadow:0 0 8px #ff4f0099}
+.enc{cursor:pointer;position:relative}.enc i{position:absolute;left:50%;top:6px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:#cfd2d6;transform-origin:2.5px 23px;transition:transform .08s}
+.enc.act{box-shadow:0 0 0 5px #1c1d20,0 0 0 6px var(--hot),0 0 14px #ff4f0088}
+.knobs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;padding-top:6px}
+.k{text-align:center;cursor:ns-resize;touch-action:none;user-select:none}
+.k svg{width:100%;max-width:66px;display:block;margin:0 auto}
+.k .lb{font-size:14px;font-weight:500;color:#e4e6e9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k .vv{font:500 13px "Geist Mono",monospace;color:#b4b8bf;white-space:nowrap}
+.k .arc{stroke:var(--hot);transition:stroke-dasharray .05s}
+.k .cap{transition:filter .15s}
+.k.act .cap{filter:drop-shadow(0 0 6px #ff4f00)}
+.k.touch .cap{filter:drop-shadow(0 0 7px #fff)}
+.k.askk{outline:3px solid var(--hot);outline-offset:4px;border-radius:10px}
+.k.act .lb{color:#fff}
+.k.learn .lb{color:var(--hot);animation:blink .7s infinite}
+@keyframes blink{50%{opacity:.3}}
+.bot{display:grid;grid-template-columns:140px minmax(0,1fr);gap:14px}
+.side{display:grid;grid-template-rows:auto 1fr;gap:10px;padding-bottom:16px}
+.octs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.octs button{height:26px;border-radius:3px;border:0;background:#2e3034;box-shadow:inset 0 1px 0 #ffffff14,0 1px 0 #000;color:#d6d8dc;font-size:12px;font-weight:500;cursor:pointer}
+.octs button:active{background:#e9eaec;color:#111}
+.strips{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.strip{border-radius:3px;background:linear-gradient(90deg,#0a0a0b,#151618 50%,#0a0a0b);box-shadow:inset 0 0 0 1px #2e3035;position:relative;touch-action:none;cursor:ns-resize;min-height:120px}
+.strip i{position:absolute;left:4px;right:4px;border-radius:2px;background:var(--hot);opacity:.9;box-shadow:0 0 8px #ff4f0088}
+.strip.pb::after{content:"";position:absolute;left:6px;right:6px;top:50%;height:1px;background:#4a4d52}
+.strip b{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:12px;font-weight:500;color:#b4b8bf;letter-spacing:.04em}
+.kb{position:relative;height:190px;display:flex;user-select:none;touch-action:none;margin-right:-4px}
+.w{flex:1;background:#f4f4f5;border:1px solid #9a9da3;border-top:0;border-radius:0 0 6px 6px;margin-right:-1px;position:relative;cursor:pointer;box-shadow:inset 0 -6px 0 #d4d5d8}
+.b{position:absolute;top:0;height:62%;background:#0c0c0e;border-radius:0 0 5px 5px;z-index:2;cursor:pointer;box-shadow:inset 0 -5px 0 #2a2c31,0 3px 6px #0006}
+.w.on,.b.on{background:var(--hot);box-shadow:inset 0 -2px 0 #c43d00}
+.w i{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-style:normal;font-size:12px;color:#7d8086}
+.w.on i{color:#fff}
+</style>
+<style>
+.staff{position:relative;height:230px;margin-bottom:18px;border-radius:14px;background:var(--paper);color:var(--ink);box-shadow:0 1px 0 var(--line),0 18px 36px -28px #0007;overflow:hidden}
+.staff canvas{position:absolute;inset:0;width:100%;height:100%}
+.chord{position:absolute;right:22px;bottom:10px;transition:opacity .3s;text-align:right;pointer-events:none}
+.chord b{display:block;font-size:30px;line-height:1.05;font-weight:700;letter-spacing:-.01em}
+.chord span{display:block;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;min-height:1.4em}
+.staff .hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mute);font-size:15px;pointer-events:none;transition:opacity .4s}
+@media(max-width:600px){.staff{height:210px}.chord b{font-size:22px}}
+</style>
+<div class="staff" id="staffBox"><canvas id="staff" aria-label="Notes you play, written on a grand staff"></canvas><div class="chord" aria-live="polite"><b id="chordName"></b><span id="chordNotes"></span></div><div class="hint" id="staffHint">Play something. The notes are written here.</div></div>
+<div class="scroll">
+<div class="dev" id="dev">
+  <div class="top">
+    <div class="lbtns" id="lbtns">
+      <span class="hb" data-id="SHIFT"><s>SHIFT</s></span><span class="hb" data-id="SCALE" title="Scale: snap to C major"><s>SCALE</s></span><span class="hb" data-id="ARP" title="Arpeggiator"><s>ARP</s></span>
+      <span class="hb" data-c="32" data-id="UNDO" title="Undo: back to the preset's settings"><s>UNDO</s></span><span class="hb" data-c="34" data-id="QUANT"><s>QUANT</s></span><span class="hb" data-c="35" data-id="AUTO"><s>AUTO</s></span>
+      <span class="hb" data-c="22" data-id="LOOP" title="Loop: hold notes"><s>LOOP</s></span><span class="hb" data-c="23" data-id="METRO" title="Metronome on or off"><s>METRO</s></span><span class="hb" data-c="24" data-id="TEMPO" title="Tap tempo"><s>TEMPO</s></span>
+      <span class="hb" data-c="16" data-id="PLAY" title="Play: start metronome"><s>PLAY</s></span><span class="hb" data-c="18" data-id="REC"><s>REC</s></span><span class="hb" data-c="20" data-id="STOP" title="Stop: stop metronome"><s>STOP</s></span>
+    </div>
+    <div class="mid">
+      <div class="oled" aria-live="polite"><div id="o1">MIDI MODE</div><div class="l2" id="o2">Play or turn</div></div>
+      <div class="mbtns"><span class="hb" data-id="D1"></span><span class="hb" data-id="D2"></span><span class="hb" data-id="PGL">◀</span><span class="hb" data-id="PGR">▶</span></div>
+    </div>
+    <div class="knobs" id="knobs"></div>
+    <div class="rgt"><div class="rbtns dim"><span class="hb" data-id="R1"></span><span class="hb" data-id="R2"></span><span class="hb" data-id="R3"></span></div><div class="enc" id="enc" data-id="ENC" title="Turn or click: browse presets"><i></i></div></div>
+  </div>
+  <div class="bot">
+    <div class="side">
+      <div class="octs"><button id="octDn" data-id="OCTDN" aria-label="Show lower octave">OCT −</button><button id="octUp" data-id="OCTUP" aria-label="Show higher octave">OCT +</button></div>
+      <div class="strips"><div class="strip pb" id="sPitch" title="Pitch bend"><i></i><b>PITCH</b></div><div class="strip" id="sMod" title="Modulation, CC 1"><i></i><b>MOD</b></div></div>
+    </div>
+    <div class="kb" id="kb" aria-label="Keys"></div>
+  </div>
+</div>
+</div>
+
+<style>
+.scope{position:relative;height:96px;margin-top:16px;border-radius:14px;background:#0c0d0f;overflow:hidden;box-shadow:inset 0 0 0 1px #24262a}
+.scope>canvas{position:absolute;inset:0;width:100%;height:100%}
+.scope span{position:absolute;left:14px;top:10px;font-size:13px;color:#8d9199}
+.panels{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h2{font-size:20px;line-height:1.2;margin:0 0 4px}
+.card p{margin:0 0 12px;font-size:15px;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px;font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:500;color:var(--mute);border-bottom:1px solid var(--line);padding:6px 6px}
+td{border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:middle}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.map select,.bar select{min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 6px;font-size:16px;max-width:100%}
+.map input{width:4.2em;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 6px;font-size:16px;text-align:right}
+.mon{max-height:330px;overflow:auto}
+.mon td{font:500 13px/1.3 "Geist Mono",monospace;white-space:nowrap}
+.mon tr.cc td:nth-child(2){color:var(--hot)}
+.empty{color:var(--mute);font-size:14px;padding:14px 0}
+.foot{font-size:15px;color:var(--mute);margin-top:16px;max-width:80ch}
+@media(max-width:900px){.panels{grid-template-columns:1fr}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em}}
+</style>
+<div class="scope"><canvas id="scope"></canvas><span>Output</span></div>
+<style>
+.diag{margin-top:22px;border-top:1px solid var(--line)}
+.diag>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;min-height:52px;font-weight:500;color:var(--mute)}
+.diag>summary::-webkit-details-marker{display:none}
+.diag>summary::before{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s}
+.diag[open]>summary::before{transform:rotate(45deg)}
+.diag>summary:hover{color:var(--ink)}
+</style>
+<details class="diag" id="diag"><summary>Setup and diagnostics: knob assignments, MIDI monitor, USB details</summary>
+<div class="panels">
+  <div class="card">
+    <h2>Knob assignments</h2>
+    <p>Each knob listens for one CC number and controls one sound setting. Press <b>Learn all 8</b>, then turn the hardware knobs one at a time from left to right.</p>
+    <div class="bar"><label>Knob data <select id="kmode"><option value="auto">Auto-detect</option><option value="abs">Absolute (0–127)</option><option value="rel2">Relative (1 / 127)</option><option value="rel64">Relative (around 64)</option></select></label><button class="btn sm primary" id="learnAll">Learn all 8</button><button class="btn sm" id="reset">Reset all</button></div>
+    <table class="map stack"><thead><tr><th>Knob</th><th>CC</th><th>Controls</th><th class="num">Value</th><th></th></tr></thead><tbody id="mapBody"></tbody></table>
+    <table class="map stack" style="margin-top:10px"><tbody>
+      <tr><td data-l="Control">Pitch strip</td><td data-l="Message">Pitch bend</td><td data-l="Controls">Bend ±2 semitones</td><td class="num" data-l="Value" id="vBend">0</td></tr>
+      <tr><td data-l="Control">Mod strip</td><td data-l="Message">CC 1</td><td data-l="Controls">Vibrato depth</td><td class="num" data-l="Value" id="vMod">0%</td></tr>
+      <tr><td data-l="Control">Pedal</td><td data-l="Message">CC 64</td><td data-l="Controls">Sustain</td><td class="num" data-l="Value" id="vSus">off</td></tr>
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h2>MIDI monitor</h2>
+    <p>Every message from the keyboard. Unmapped CCs show here too, so you can see what your M32 really sends.</p>
+    <div class="bar"><label><input type="checkbox" id="hideNotes"> Hide notes</label><button class="btn sm" id="clr">Clear</button><select id="dev2" aria-label="MIDI input"><option value="all">All inputs</option></select></div>
+    <div class="mon"><table><thead><tr><th>Time</th><th>Message</th><th>Ch</th><th>Data</th><th>Mapped to</th></tr></thead><tbody id="monBody"></tbody></table><div class="empty" id="monEmpty">Nothing yet. Put the M32 in MIDI mode (Shift + MIDI/Plug-in) and turn a knob.</div></div>
+  </div>
+</div>
+<style>
+.hid{margin-top:16px}
+.hid .bar .btn{min-height:40px}
+.hinfo{font:500 13px/1.5 "Geist Mono",monospace;color:var(--mute);margin:4px 0 10px;white-space:pre-wrap}
+.hid td{font:500 13px/1.35 "Geist Mono",monospace;white-space:nowrap}
+.hid td.bytes{white-space:normal;word-break:break-all}
+.hid em{font-style:normal;color:#fff;background:var(--hot);border-radius:3px;padding:0 2px}
+#hidStat{font-weight:500;color:var(--ink)}
+</style>
+<div class="card hid">
+  <h2>Buttons, encoder and lights over USB (experimental)</h2>
+  <p>These don't use MIDI. Chrome can open the M32's own USB channel directly while Komplete Kontrol is closed. Connect, then press one button at a time and note which byte numbers turn orange. Use the light tests to see which byte number drives which light.</p>
+  <div class="bar"><button class="btn sm primary" id="hidBtn">Connect M32 over USB</button>
+    <button class="btn sm" id="wake" hidden>Wake-up test</button><button class="btn sm" id="ledOn">All lights on</button><button class="btn sm" id="ledOff">All off</button><button class="btn sm" id="ledSweep">Sweep lights one by one</button>
+    <label>Report <select id="outSel"><option value="">—</option></select></label>
+    <label>Level <select id="lvl"><option value="127">127</option><option value="255">255</option><option value="40">40 (dim)</option></select></label></div>
+  <div class="bar"><span id="hidStat">Not connected.</span><span id="hidCnt"></span></div>
+  <div class="bar"><button class="btn sm primary" id="mapL">Re-map lights</button><button class="btn sm primary" id="mapI">Re-map the encoder</button>
+    <button class="btn sm" id="mapSkip">Skip</button><button class="btn sm" id="mapStop">Stop</button>
+    <label><input type="checkbox" id="follow" checked> Lights follow the page</label><button class="btn sm" id="mapCopy">Copy map</button></div>
+  <div class="mapmsg" id="mapMsg" aria-live="polite"></div>
+  <pre class="mapout" id="mapOut"></pre>
+  <div class="hinfo" id="hidInfo"></div>
+  <div class="mon"><table><thead><tr><th>Time</th><th>Report</th><th>Changed bytes</th><th>All bytes</th></tr></thead><tbody id="hidBody"></tbody></table></div>
+</div>
+<p class="foot">Web MIDI does not reach pages hosted inside Claude: download this page as an .html file and open it in Chrome or Edge, then allow MIDI. Komplete Kontrol stores the knob CC numbers, so they may differ from the CC 14–21 defaults here; use Learn. Buttons, lights and the big encoder use the M32's own USB channel: connect it in the USB card, then map the lights and buttons once; the map is remembered in this browser. Mouse: drag knobs up or down, double-click to reset, drag the strips, click keys. Computer keys A–K play, Z and X move the view an octave.</p>
+</details>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const isBlack=n=>[1,3,6,8,10].includes(n%12);
+const nameOf=n=>NAMES[n%12]+(Math.floor(n/12)-1);
+const freq=n=>440*2**((n-69)/12);
+
+/* ---------- parameters ---------- */
+const P={
+  cutoff:{n:'Cutoff',min:60,max:18000,log:1,d:.8,u:'Hz'},
+  reso:{n:'Resonance',min:.1,max:20,log:1,d:.15,u:'Q'},
+  attack:{n:'Attack',min:.002,max:2,log:1,d:.1,u:'s'},
+  release:{n:'Release',min:.02,max:4,log:1,d:.45,u:'s'},
+  wave:{n:'Waveform',steps:['sine','triangle','sawtooth','square'],d:.3},
+  detune:{n:'Detune',min:0,max:50,d:.15,u:'ct'},
+  delay:{n:'Delay mix',min:0,max:.8,d:.2,u:'%'},
+  time:{n:'Delay time',min:.05,max:1,d:.3,u:'s'},
+  fb:{n:'Feedback',min:0,max:.85,d:.4,u:'%'},
+  rate:{n:'Vibrato rate',min:.5,max:10,d:.45,u:'Hz'},
+  vol:{n:'Volume',min:0,max:1,d:.7,u:'%'},
+  none:{n:'Nothing',d:0}
+};
+const DEF=[['cutoff',14],['reso',15],['attack',16],['release',17],['wave',18],['detune',19],['delay',20],['vol',21]];
+let norm={},knobs=[],kmode='abs';
+function defaults(){norm={};for(const k in P)norm[k]=P[k].d;knobs=DEF.map(([fn,cc])=>({fn,cc}));kmode='auto'}
+defaults();
+try{const s=JSON.parse(localStorage.getItem('m32surface2')||'null');if(s){Object.assign(norm,s.norm);if(s.knobs?.length===8)knobs=s.knobs;if(s.kmode)kmode=s.kmode}}catch(e){}
+const save=()=>{try{localStorage.setItem('m32surface2',JSON.stringify({norm,knobs,kmode}))}catch(e){}};
+function val(k){const p=P[k],v=norm[k];if(p.steps)return p.steps[Math.min(p.steps.length-1,Math.floor(v*p.steps.length))];if(k==='none')return 0;return p.log?p.min*(p.max/p.min)**v:p.min+(p.max-p.min)*v}
+function fmt(k){const p=P[k],x=val(k);if(k==='none')return '—';if(p.steps)return x==='sawtooth'?'saw':x;
+  if(p.u==='Hz')return x>=1000?(x/1000).toFixed(1)+' kHz':x.toFixed(x<10?1:0)+' Hz';
+  if(p.u==='%')return Math.round(x*100)+'%';if(p.u==='s')return x<1?Math.round(x*1000)+' ms':x.toFixed(2)+' s';
+  if(p.u==='ct')return Math.round(x)+' ct';return x.toFixed(1)}
+
+/* ---------- audio ---------- */
+let an=null,ctx=null,master,filt,dly,fbG,wet,lfo,lfoAmt,bend=0,mod=0,sustain=false;
+const voices=new Map(),held=new Map(),sustained=new Set();
+function initAudio(){
+  if(ctx){if(ctx.state!=='running')ctx.resume().catch(()=>{});return}
+  try{ctx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}
+  master=ctx.createGain();filt=ctx.createBiquadFilter();filt.type='lowpass';
+  const dry=ctx.createGain();dly=ctx.createDelay(1.5);fbG=ctx.createGain();wet=ctx.createGain();
+  const comp=ctx.createDynamicsCompressor();
+  filt.connect(dry);dry.connect(master);filt.connect(dly);dly.connect(fbG);fbG.connect(dly);dly.connect(wet);wet.connect(master);
+  an=ctx.createAnalyser();an.fftSize=2048;master.connect(comp);comp.connect(an);an.connect(ctx.destination);
+  lfo=ctx.createOscillator();lfoAmt=ctx.createGain();lfoAmt.gain.value=0;lfo.connect(lfoAmt);lfo.start();
+  for(const k in P)apply(k);setMod(mod);ctx.resume().catch(()=>{});
+}
+const ready=()=>ctx&&ctx.state==='running';
+function apply(k){
+  if(!ctx)return;const t=ctx.currentTime,x=val(k),st=(p,v)=>p.setTargetAtTime(v,t,.02);
+  if(k==='cutoff')st(filt.frequency,x);else if(k==='reso')st(filt.Q,x);else if(k==='delay')st(wet.gain,x);
+  else if(k==='time')st(dly.delayTime,x);else if(k==='fb')st(fbG.gain,x);else if(k==='rate')st(lfo.frequency,x);
+  else if(k==='vol')st(master.gain,x*.6);else if(k==='wave')for(const v of voices.values())v.os.forEach(o=>o.o.type=x);
+  else if(k==='detune')retune();
+}
+function retune(){if(!ctx)return;const d=val('detune'),t=ctx.currentTime;for(const v of voices.values())v.os.forEach(o=>o.o.detune.setTargetAtTime(bend*200+o.s*d/2,t,.01))}
+function startVoice(n,vel){
+  initAudio();if(!ctx)return;stopVoice(n,true);
+  const t=ctx.currentTime,g=ctx.createGain(),d=val('detune'),w=val('wave'),os=[];
+  for(const s of [-1,1]){const o=ctx.createOscillator();o.type=w;o.frequency.value=freq(n);o.detune.value=bend*200+s*d/2;
+    lfoAmt.connect(o.detune);o.onended=()=>{try{lfoAmt.disconnect(o.detune)}catch(e){}};o.connect(g);o.start(t);os.push({o,s})}
+  const pk=.05+.2*(vel/127)**1.5,a=val('attack');
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+a);g.gain.setTargetAtTime(pk*.75,t+a,.3);
+  g.connect(filt);voices.set(n,{os,g});
+}
+function stopVoice(n,fast){
+  const v=voices.get(n);if(!v||!ctx)return;voices.delete(n);
+  const t=ctx.currentTime,r=fast?.01:val('release');
+  v.g.gain.cancelScheduledValues(t);v.g.gain.setValueAtTime(v.g.gain.value,t);v.g.gain.setTargetAtTime(0,t,r/4);
+  v.os.forEach(o=>o.o.stop(t+r*1.3+.05));
+}
+document.addEventListener('pointerdown',initAudio);
+$('audioBtn').onclick=initAudio;
+setInterval(()=>{const b=$('audioBtn');b.textContent=ready()?'Sound on':'Enable sound';b.classList.toggle('primary',!ready())},700);
+
+/* ---------- OLED ---------- */
+const oled=(a,b)=>{$('o1').textContent=a;$('o2').textContent=b};
+
+/* ---------- knobs ---------- */
+const kWrap=$('knobs');let learnIdx=null,learnAll=false;const learned=new Set(),H={},det={};const actT=[];
+function knobSVG(){return `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26" fill="none" stroke="#3a3d42" stroke-width="3" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 30 30)"/>
+<circle class="arc" cx="30" cy="30" r="26" fill="none" stroke-width="3.2" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(135 30 30)"/>
+<g class="cap"><circle cx="30" cy="31.5" r="19" fill="#0b0b0c"/><circle cx="30" cy="30" r="19" fill="url(#kg)"/><line class="ptr" x1="30" y1="30" x2="30" y2="14" stroke="#f2f2f2" stroke-width="3" stroke-linecap="round"/></g></svg>`}
+kWrap.innerHTML=`<svg width="0" height="0" style="position:absolute"><defs><radialGradient id="kg" cx=".4" cy=".35"><stop offset="0" stop-color="#55585e"/><stop offset="1" stop-color="#1d1e21"/></radialGradient></defs></svg>`+
+  knobs.map((_,i)=>`<div class="k" data-i="${i}" data-k="K${i+1}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100">${knobSVG()}<div class="lb"></div><div class="vv"></div></div>`).join('');
+const kEls=[...kWrap.querySelectorAll('.k')];
+function drawKnob(i){const el=kEls[i],fn=knobs[i].fn,v=fn==='none'?0:norm[fn];
+  el.querySelector('.arc').setAttribute('stroke-dasharray',`${(v*75).toFixed(2)} 100`);
+  el.querySelector('.ptr').setAttribute('transform',`rotate(${-135+270*v} 30 30)`);
+  el.querySelector('.lb').textContent=P[fn].n;el.querySelector('.vv').textContent=fmt(fn);
+  el.setAttribute('aria-label',`Knob ${i+1}: ${P[fn].n}`);el.setAttribute('aria-valuenow',Math.round(v*100));
+  el.classList.toggle('learn',learnIdx===i)}
+function setKnob(i,v,src){
+  const fn=knobs[i].fn;if(fn==='none'){flash(i);oled(`KNOB ${i+1}`,'unassigned');return}
+  norm[fn]=Math.max(0,Math.min(1,v));apply(fn);
+  knobs.forEach((k,j)=>{if(k.fn===fn)drawKnob(j)});
+  const cell=$('mv'+i);if(cell)cell.textContent=fmt(fn);
+  oled(`K${i+1} ${P[fn].n.toUpperCase()}`,fmt(fn));flash(i);saveSoon();
+}
+let svT;const saveSoon=()=>{clearTimeout(svT);svT=setTimeout(save,300)};
+function flash(i){kEls[i].classList.add('act');clearTimeout(actT[i]);actT[i]=setTimeout(()=>kEls[i].classList.remove('act'),350)}
+kEls.forEach((el,i)=>{
+  let y0=0,v0=0,drag=false;
+  el.addEventListener('pointerdown',e=>{drag=true;y0=e.clientY;v0=norm[knobs[i].fn]||0;el.setPointerCapture(e.pointerId)});
+  el.addEventListener('pointermove',e=>{if(drag)setKnob(i,v0+(y0-e.clientY)/160)});
+  el.addEventListener('pointerup',()=>drag=false);el.addEventListener('pointercancel',()=>drag=false);
+  el.addEventListener('wheel',e=>{e.preventDefault();setKnob(i,(norm[knobs[i].fn]||0)-Math.sign(e.deltaY)/50)},{passive:false});
+  el.addEventListener('dblclick',()=>setKnob(i,P[knobs[i].fn].d));
+  el.addEventListener('keydown',e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();setKnob(i,(norm[knobs[i].fn]||0)+d/50)}});
+});
+
+/* ---------- mapping table ---------- */
+const opts=Object.keys(P).map(k=>`<option value="${k}">${P[k].n}</option>`).join('');
+function renderMap(){
+  $('mapBody').innerHTML=knobs.map((k,i)=>`<tr><td data-l="Knob">Knob ${i+1}</td><td data-l="CC"><input type="number" min="0" max="127" id="mc${i}" value="${k.cc??''}" aria-label="CC for knob ${i+1}"></td>
+<td data-l="Controls"><select id="mf${i}" aria-label="Function for knob ${i+1}">${opts}</select></td><td class="num" data-l="Value" id="mv${i}">${esc(fmt(k.fn))}</td>
+<td><button class="btn sm" id="ml${i}">${learnIdx===i?'Turn a knob…':'Learn'}</button></td></tr>`).join('');
+  knobs.forEach((k,i)=>{$('mf'+i).value=k.fn;
+    $('mf'+i).onchange=e=>{k.fn=e.target.value;drawKnob(i);$('mv'+i).textContent=fmt(k.fn);save()};
+    $('mc'+i).onchange=e=>{k.cc=e.target.value===''?null:Math.max(0,Math.min(127,+e.target.value|0));e.target.value=k.cc??'';save()};
+    $('ml'+i).onclick=()=>{learnAll=false;learnIdx=learnIdx===i?null:i;renderMap();knobs.forEach((_,j)=>drawKnob(j));if(learnIdx!==null)oled(`LEARN K${i+1}`,'turn a knob')}});
+}
+$('learnAll').onclick=()=>{learnAll=true;learned.clear();learnIdx=0;renderMap();knobs.forEach((_,j)=>drawKnob(j));oled('LEARN KNOB 1','turn knob 1')};
+$('kmode').value=kmode;$('kmode').onchange=e=>{kmode=e.target.value;save()};
+$('reset').onclick=()=>{defaults();learnIdx=null;$('kmode').value=kmode;renderMap();knobs.forEach((_,i)=>drawKnob(i));for(const k in P)apply(k);save();oled('RESET','defaults')};
+
+/* ---------- strips ---------- */
+function setBend(v){bend=v;const el=$('sPitch').firstElementChild,h=Math.abs(v)*50;
+  el.style.top=(v>=0?50-h:50)+'%';el.style.height=Math.max(h,1)+'%';$('vBend').textContent=(v*2).toFixed(2)+' st';retune()}
+function setMod(v){mod=v;const el=$('sMod').firstElementChild;el.style.bottom='3px';el.style.height=`calc(${v*100}% - ${v*6}px)`;
+  $('vMod').textContent=Math.round(v*100)+'%';if(ctx)lfoAmt.gain.setTargetAtTime(v*40,ctx.currentTime,.02)}
+function stripDrag(el,fn,spring){let on=false;const at=e=>{const r=el.getBoundingClientRect();return Math.max(0,Math.min(1,1-(e.clientY-r.top)/r.height))};
+  el.addEventListener('pointerdown',e=>{on=true;el.setPointerCapture(e.pointerId);fn(at(e))});
+  el.addEventListener('pointermove',e=>{if(on)fn(at(e))});
+  const end=()=>{on=false;if(spring)fn(.5)};el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end)}
+stripDrag($('sPitch'),y=>{setBend(y*2-1);oled('PITCH BEND',(bend*2).toFixed(2)+' st')},true);
+stripDrag($('sMod'),y=>{setMod(y);oled('MOD · VIBRATO',Math.round(y*100)+'%')},false);
+
+/* ---------- keys ---------- */
+const kb=$('kb'),keyEls=new Map(),SPAN=32;let lo=53;// M32: F3–C6
+const PC=['a','w','s','e','d','f','t','g','y','h','u','j','k','o','l','p',';'];
+const pcBase=()=>lo+(12-lo%12)%12;
+function build(){
+  if(isBlack(lo))lo--;let hi=lo+SPAN-1;if(isBlack(hi))hi++;
+  kb.innerHTML='';keyEls.clear();const whites=[];for(let n=lo;n<=hi;n++)if(!isBlack(n))whites.push(n);const ww=100/whites.length;
+  for(let n=lo;n<=hi;n++){const el=document.createElement('div');el.dataset.n=n;
+    if(isBlack(n)){const idx=whites.indexOf(n-1)+1;el.className='b';el.style.left=`calc(${idx*ww}% - ${ww*.3}%)`;el.style.width=ww*.6+'%'}
+    else{el.className='w';if(n%12===0||n===lo)el.innerHTML=`<i>${nameOf(n)}</i>`}
+    if(held.has(n))el.classList.add('on');kb.appendChild(el);keyEls.set(n,el)}
+}
+function fit(n){if(n<lo||n>lo+SPAN-1){while(n<lo)lo-=12;while(n>lo+SPAN-1)lo+=12;build();syncLights()}}
+$('octDn').onclick=()=>{if(lo>12){lo-=12;build();syncLights()}};$('octUp').onclick=()=>{if(lo<96){lo+=12;build();syncLights()}};
+function noteOn(n,vel=100){fit(n);held.set(n,vel);sustained.delete(n);keyEls.get(n)?.classList.add('on');staffOn(n,vel);if(!arp)startVoice(n,vel);
+  const ns=[...held.keys()].sort((a,b)=>a-b);oled(ns.length>1?ns.map(nameOf).join(' '):`${nameOf(n)} · VEL ${vel}`,freq(n).toFixed(1)+' Hz')}
+function noteOff(n){if(!held.has(n))return;held.delete(n);keyEls.get(n)?.classList.remove('on');staffOff(n);if(arp)return;if(sustain)sustained.add(n);else stopVoice(n)}
+function setSustain(on){sustain=on;$('vSus').textContent=on?'on':'off';if(!on){for(const n of sustained)if(!held.has(n))stopVoice(n);sustained.clear()}}
+const ptr=new Map();
+kb.addEventListener('pointerdown',e=>{const k=e.target.closest('[data-n]');if(!k)return;kb.setPointerCapture(e.pointerId);const n=+k.dataset.n;ptr.set(e.pointerId,n);keyOn(n,Math.round(50+70*Math.min(1,e.offsetY/k.clientHeight)))});
+kb.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId))return;const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-n]');if(!el)return;const n=+el.dataset.n,p=ptr.get(e.pointerId);if(n!==p){keyOff(p);ptr.set(e.pointerId,n);keyOn(n,90)}});
+const up=e=>{if(ptr.has(e.pointerId)){keyOff(ptr.get(e.pointerId));ptr.delete(e.pointerId)}};
+kb.addEventListener('pointerup',up);kb.addEventListener('pointercancel',up);
+const down=new Map();
+addEventListener('keydown',e=>{if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)||e.target.classList?.contains('k'))return;const k=e.key.toLowerCase();
+  if(k==='z'){$('octDn').click();return}if(k==='x'){$('octUp').click();return}const i=PC.indexOf(k);if(i<0)return;initAudio();const n=pcBase()+i;down.set(k,n);keyOn(n,100)});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(down.has(k)){keyOff(down.get(k));down.delete(k)}});
+addEventListener('blur',()=>{for(const n of [...held.keys()])noteOff(n);down.clear()});
+
+/* ---------- monitor ---------- */
+let rows=[],monQ=false;
+function log(type,ch,data,mapped,cls){if(cls==='note'&&$('hideNotes').checked)return;
+  const d=new Date();rows.unshift({t:d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0'),type,ch,data,mapped,cls});
+  if(rows.length>80)rows.length=80;if(!monQ){monQ=true;requestAnimationFrame(renderMon)}}
+function renderMon(){monQ=false;$('monEmpty').hidden=rows.length>0;
+  $('monBody').innerHTML=rows.map(r=>`<tr class="${r.cls}"><td>${esc(r.t)}</td><td>${esc(r.type)}</td><td>${esc(r.ch)}</td><td>${esc(r.data)}</td><td>${esc(r.mapped)}</td></tr>`).join('')}
+$('clr').onclick=()=>{rows=[];renderMon()};
+
+/* ---------- MIDI ---------- */
+const led=$('led');let flT;
+const blink=()=>{led.classList.add('hit');clearTimeout(flT);flT=setTimeout(()=>led.classList.remove('hit'),80)};
+function onMsg(e){
+  const sel=$('dev2').value;if(sel!=='all'&&e.target.id!==sel)return;
+  const [st,a=0,b=0]=e.data,cmd=st&0xf0,ch=(st&15)+1;blink();
+  if(/daw/i.test(e.target.name||'')){if(st===0xBF)onDaw(a,b);return}
+  if(cmd===0x90&&b>0){keyOn(a,b);log('Note on',ch,`${nameOf(a)} (${a}) vel ${b}`,'Synth','note')}
+  else if(cmd===0x80||cmd===0x90){keyOff(a);log('Note off',ch,`${nameOf(a)} (${a})`,'Synth','note')}
+  else if(cmd===0xe0){const v=((b<<7|a)-8192)/8192;setBend(v);oled('PITCH BEND',(v*2).toFixed(2)+' st');log('Pitch bend',ch,(b<<7|a)-8192,'Pitch strip','cc')}
+  else if(cmd===0xb0){
+    H[a]=(H[a]||[]).slice(-5).concat(b);
+    if(learnIdx!==null&&a!==64&&a!==1&&!(learnAll&&learned.has(a))){
+      const i=learnIdx;knobs.forEach(k=>{if(k.cc===a)k.cc=null});knobs[i].cc=a;learned.add(a);
+      if(learnAll&&i<7){learnIdx=i+1;oled(`K${i+1} = CC ${a}`,`now knob ${i+2}`)}else{learnIdx=null;learnAll=false;learned.clear();oled(`K${i+1} = CC ${a}`,'learned')}
+      save();renderMap();knobs.forEach((_,j)=>drawKnob(j));log('CC',ch,`#${a} = ${b}`,`Learned → knob ${i+1}`,'cc');return}
+    if(a===64){setSustain(b>=64);log('CC',ch,`#64 = ${b}`,'Sustain','cc');return}
+    if(a===1){setMod(b/127);oled('MOD · VIBRATO',Math.round(b/127*100)+'%');log('CC',ch,`#1 = ${b}`,'Mod strip','cc');return}
+    if(a===120||a===123){for(const n of [...held.keys()])noteOff(n);setSustain(false)}
+    const hits=[];knobs.forEach((k,i)=>{if(k.cc!==a)return;hits.push('Knob '+(i+1));
+      const cur=norm[k.fn]||0,m=kmode==='auto'?modeOf(a):kmode;hits[hits.length-1]+=m==='abs'?'':' (relative)';
+      if(m==='abs')setKnob(i,b/127);else setKnob(i,cur+(m==='rel2'?(b<64?b:b-128):b-64)/100)});
+    if(!hits.length&&a!==120&&a!==123)oled(`CC ${a} UNMAPPED`,'use Learn');
+    log('CC',ch,`#${a} = ${b}`,hits.join(', ')||'—','cc')}
+  else if(cmd===0xc0)log('Program',ch,a,'—','cc');
+  else if(cmd===0xd0)log('Aftertouch',ch,a,'—','cc');
+  else if(st===0xf0)log('SysEx','—',e.data.length+' bytes','—','cc');
+}
+function modeOf(a){if(det[a])return det[a];const h=H[a]||[],n=h.length;if(n<2)return 'abs';
+  const v=h[n-1];if(h[n-2]!==v)return 'abs';const m=v>=50&&v<=78?'rel64':'rel2';if(n>=3&&h[n-3]===v)det[a]=m;return m}
+/* ---------- presets ---------- */
+const PRE=[
+ ['Init',{}],
+ ['Soft pad',{wave:.3,attack:.62,release:.78,cutoff:.55,reso:.1,detune:.5,delay:.35,time:.45,fb:.45}],
+ ['Pluck',{wave:.6,attack:.02,release:.35,cutoff:.5,reso:.45,detune:.1,delay:.25,time:.3,fb:.35}],
+ ['Bass',{wave:.9,attack:.03,release:.2,cutoff:.33,reso:.3,detune:.2,delay:0}],
+ ['Lead',{wave:.6,attack:.05,release:.4,cutoff:.75,reso:.3,detune:.35,delay:.3,time:.35,fb:.4}],
+ ['Bell',{wave:.1,attack:.01,release:.82,cutoff:.9,reso:.1,detune:.05,delay:.4,time:.55,fb:.5}],
+ ['Organ',{wave:.9,attack:.03,release:.15,cutoff:.62,reso:.05,detune:.25,delay:.12}]];
+let pre=0,encRot=0,encT;
+function loadPreset(i,quiet){pre=(i+PRE.length)%PRE.length;const v=norm.vol;for(const k in P)norm[k]=P[k].d;Object.assign(norm,PRE[pre][1]);norm.vol=v;
+  for(const k in P)apply(k);knobs.forEach((_,j)=>drawKnob(j));renderMap();save();if(!quiet)oled(`PRESET ${pre+1}/${PRE.length}`,PRE[pre][0])}
+function spinEnc(d){encRot+=d*18;const e=$('enc');e.firstElementChild.style.transform=`rotate(${encRot}deg)`;e.classList.add('act');clearTimeout(encT);encT=setTimeout(()=>e.classList.remove('act'),300)}
+function turnEnc(d){spinEnc(d);loadPreset(pre+d)}
+$('enc').onclick=()=>turnEnc(1);$('enc').addEventListener('wheel',e=>{e.preventDefault();turnEnc(e.deltaY>0?1:-1)},{passive:false});
+
+/* ---------- metronome ---------- */
+let bpm=120,metro=false,nextT=0,beat=0,metT=null,taps=[];
+function click(t,acc){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=acc?1760:1100;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g);g.connect(master);o.start(t);o.stop(t+.06)}
+function setMetro(on){metro=on;initAudio();clearInterval(metT);lightBtn(23,on);lightBtn(16,on);
+  if(on&&ctx){nextT=ctx.currentTime+.05;beat=0;metT=setInterval(()=>{while(nextT<ctx.currentTime+.12){click(nextT,beat%4===0);const w=(nextT-ctx.currentTime)*1000;setTimeout(()=>{beatFlash=performance.now()+90;syncLights();setTimeout(syncLights,100)},Math.max(0,w));nextT+=60/bpm;beat++}},25)}
+  oled('METRONOME',on?bpm+' BPM':'off')}
+function tap(){const t=performance.now();taps=taps.filter(x=>t-x<2500);taps.push(t);
+  if(taps.length>1){const d=(taps[taps.length-1]-taps[0])/(taps.length-1);bpm=Math.round(Math.max(40,Math.min(240,60000/d)))}oled('TAP TEMPO',bpm+' BPM')}
+
+/* ---------- buttons (DAW port protocol, channel 16) ---------- */
+const DAW={1:'Hello',2:'Goodbye',16:'PLAY',17:'RESTART',18:'REC',19:'COUNT-IN',20:'STOP',21:'CLEAR',22:'LOOP',23:'METRO',24:'TEMPO',32:'UNDO',33:'REDO',34:'QUANT',35:'AUTO',
+  48:'Encoder ◀ ▶',49:'Encoder (Shift) ◀ ▶',50:'Encoder ▲ ▼',51:'Encoder (Shift) ▲ ▼',52:'Encoder turn',53:'Encoder (Shift) turn'};
+for(let i=0;i<8;i++){DAW[80+i]=`Knob ${i+1} (volume)`;DAW[88+i]=`Knob ${i+1} (pan)`}
+let dawOut=[],dawUp=false,latch=false;const lit={};
+function dawSend(c,v){for(const o of dawOut)try{o.send([0xBF,c,v])}catch(e){}}
+function lightBtn(c,on){lit[c]=on;syncLights();document.querySelector(`.hb[data-c="${c}"]`)?.classList.toggle('on',!!on);dawSend(c,on?1:0)}
+function flashBtn(c){if(CN[c])flashName(CN[c]);const el=document.querySelector(`.hb[data-c="${c}"]`);if(!el)return;el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),150)}
+function press(c){flashBtn(c);
+  if(c===23)setMetro(!metro);else if(c===16)setMetro(true);else if(c===20){setMetro(false);for(const n of [...held.keys()])noteOff(n);setSustain(false)}
+  else if(c===24)tap();else if(c===22){latch=!latch;lightBtn(22,latch);setSustain(latch);oled('LOOP · HOLD',latch?'on':'off')}
+  else if(c===32){loadPreset(pre,true);oled('UNDO',PRE[pre][0]+' restored')}
+  else if(c===34){arpDiv=arpDiv===2?4:arpDiv===4?1:2;oled('ARP RATE',{1:'1/4',2:'1/8',4:'1/16'}[arpDiv])}
+  else oled(DAW[c]||'BUTTON','no action')}
+$('lbtns').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b){press(+b.dataset.c);return}const d=e.target.closest('[data-id]');if(d&&d.dataset.id!=='SHIFT')hwPress(d.dataset.id)});
+document.querySelector('.mbtns').addEventListener('click',e=>{const d=e.target.closest('[data-id]');if(d&&!mapping)hwPress(d.dataset.id)});
+const rel=v=>v===0?0:(v<64?1:-1);
+function onDaw(a,b){const name=DAW[a]||'Command '+a;let act='—';
+  if(a===1){dawUp=b>0;act=dawUp?'Connected (v'+b+')':'Refused';stat2()}
+  else if(a===52||a===48||a===53||a===49){if(b){turnEnc(rel(b));act='Preset '+PRE[pre][0]}}
+  else if(a===50||a===51){if(b){turnEnc(rel(b));act='Preset '+PRE[pre][0]}}
+  else if([16,18,20,22,23,24,32,34,35].includes(a)){if(b){press(a);act='Button'}}
+  log('DAW',16,`${name} = ${b}`,act,'cc')}
+let dawKey='';
+function dawHello(force){dawOut=access&&$('dawOn').checked?[...access.outputs.values()].filter(o=>/daw/i.test(o.name||'')):[];
+  const key=dawOut.map(o=>o.id).join();if(!force&&key===dawKey){stat2();return}dawKey=key;dawUp=false;for(const o of dawOut)try{o.send([0xBF,1,2])}catch(e){}stat2()}
+function stat2(){const ins=access?[...access.inputs.values()]:[];
+  $('stat').textContent=(ins.length?'Keyboard connected':'Plug in the keyboard')+(hid?' · buttons and lights on':'');
+  $('hidTop').hidden=!!hid||!navigator.hid}
+try{$('dawOn').checked=localStorage.getItem('m32daw')!=='0'}catch(e){}
+$('dawOn').onchange=e=>{try{localStorage.setItem('m32daw',e.target.checked?'1':'0')}catch(x){}if(!e.target.checked)dawSend(2,0);dawHello(true)};
+addEventListener('pagehide',()=>dawSend(2,0));
+/* ---------- USB HID explorer ---------- */
+let hid=null,outs=[],feats=[],prevR={},hrows=[],hq=false,sweeping=false;const cnt={};
+const hx=v=>v.toString(16).padStart(2,'0');
+const hidStat=t=>$('hidStat').textContent=t;
+async function hidOpen(dev){
+  try{hid=dev;if(!hid.opened)await hid.open()}catch(e){hidStat('Could not open the M32: '+e.message+'. Quit Komplete Kontrol and NI background services, then try again.');return}
+  const info=[];outs=[];feats=[];
+  for(const c of hid.collections){info.push(`Collection usage page 0x${c.usagePage.toString(16)} / usage 0x${c.usage.toString(16)}`);
+    const len=r=>Math.ceil(r.items.reduce((a,it)=>a+it.reportSize*it.reportCount,0)/8);
+    for(const r of c.inputReports||[])info.push(`  in  report 0x${hx(r.reportId)}: ${len(r)} bytes`);
+    for(const r of c.outputReports||[]){info.push(`  out report 0x${hx(r.reportId)}: ${len(r)} bytes`);outs.push({id:r.reportId,len:len(r)})}
+    for(const r of c.featureReports||[]){info.push(`  feature 0x${hx(r.reportId)}: ${len(r)} bytes`);feats.push({id:r.reportId,len:len(r)})}}
+  $('hidInfo').textContent=`${hid.productName} (vendor 0x${hid.vendorId.toString(16)}, product 0x${hid.productId.toString(16)})\n`+info.join('\n');
+  $('outSel').innerHTML=outs.map((o,i)=>`<option value="${i}">0x${hx(o.id)} · ${o.len} bytes</option>`).join('')||'<option value="">none</option>';
+  const i80=outs.findIndex(o=>o.id===0x80),big=i80>=0?i80:outs.reduce((m,o,i)=>o.len>(outs[m]?.len||0)?i:m,0);if(outs.length)$('outSel').value=big;
+  hid.oninputreport=e=>{const b=new Uint8Array(e.data.buffer),id=e.reportId,p=prevR[id];prevR[id]=b;
+    cnt[id]=(cnt[id]||0)+1;$('hidCnt').textContent=' · received: '+Object.entries(cnt).map(([k,v])=>`0x${hx(+k)} ×${v}`).join(', ');
+    const ch=[];if(p){for(let i=0;i<b.length;i++)if(p[i]!==b[i])ch.push(i);if(!ch.length)return;onHidChange(id,p,b,ch)}
+    hrow(id,p?ch.map(i=>`${i}: ${hx(p[i])}→${hx(b[i])}`).join('  '):'first report',[...b].map((v,i)=>ch.includes(i)?`<em>${hx(v)}</em>`:hx(v)).join(' '))};
+  hidStat(`Connected to ${hid.productName}.`);showMap();stat2();
+  $('mapMsg').textContent='';syncLights(true);
+}
+function hrow(id,ch,bytes){const d=new Date();hrows.unshift({t:d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0'),id,ch,bytes});
+  if(hrows.length>60)hrows.length=60;if(!hq){hq=true;requestAnimationFrame(()=>{hq=false;$('hidBody').innerHTML=hrows.map(r=>`<tr><td>${r.t}</td><td>${typeof r.id==='number'?'0x'+hx(r.id):esc(r.id)}</td><td>${esc(r.ch)}</td><td class="bytes">${r.bytes}</td></tr>`).join('')})}}
+$('wake').onclick=async()=>{if(!hid){hidStat('Connect first.');return}
+  for(const f of feats){try{const v=new Uint8Array((await hid.receiveFeatureReport(f.id)).buffer);hrow('feat 0x'+hx(f.id),'read OK',[...v].map(hx).join(' '))}catch(e){hrow('feat 0x'+hx(f.id),'read failed',esc(e.message))}}
+  for(const o of outs){try{await hid.sendReport(o.id,new Uint8Array(o.len));hrow('out 0x'+hx(o.id),'sent zeros','—')}catch(e){hrow('out 0x'+hx(o.id),'send failed',esc(e.message))}}
+  for(const o of outs.filter(o=>o.len<=4)){try{await hid.sendReport(o.id,new Uint8Array(o.len).fill(1));hrow('out 0x'+hx(o.id),'sent ones','—')}catch(e){}}
+  hidStat('Wake-up test done. Now press buttons again.')};
+if(navigator.hid)navigator.hid.addEventListener('disconnect',e=>{if(e.device===hid){hid=null;hidStat('M32 disconnected.');stat2()}});
+$('hidTop').onclick=()=>$('hidBtn').click();
+$('hidBtn').onclick=async()=>{if(!navigator.hid){hidStat('This browser has no WebHID. Use Chrome or Edge, from the downloaded file.');return}
+  try{const ds=await navigator.hid.requestDevice({filters:[{vendorId:0x17cc}]});if(ds[0])hidOpen(ds[0])}catch(e){hidStat('USB access is blocked here. Open the downloaded .html file in Chrome.')}};
+if(navigator.hid)navigator.hid.getDevices().then(ds=>{const d=ds.find(x=>x.vendorId===0x17cc);if(d)hidOpen(d)}).catch(()=>{});
+async function leds(fill,only){const o=outs[+$('outSel').value];if(!hid||!o){hidStat('Connect first.');return}
+  const lv=+$('lvl').value,a=new Uint8Array(o.len);if(only!=null)a[only]=lv;else a.fill(fill?lv:0);
+  try{await hid.sendReport(o.id,a)}catch(e){hidStat('Send failed: '+e.message)}}
+$('ledOn').onclick=()=>{sweeping=false;leds(true)};$('ledOff').onclick=()=>{sweeping=false;leds(false)};
+$('ledSweep').onclick=async()=>{if(sweeping){sweeping=false;return}const o=outs[+$('outSel').value];if(!o){hidStat('Connect first.');return}
+  sweeping=true;$('ledSweep').textContent='Stop sweep';
+  for(let i=0;i<o.len&&sweeping;i++){hidStat(`Lighting byte ${i} of ${o.len-1}: which light is on?`);await leds(false,i);await new Promise(r=>setTimeout(r,900))}
+  sweeping=false;$('ledSweep').textContent='Sweep lights one by one';leds(false);hidStat('Sweep done.')};
+/* ---------- light + button mapping ---------- */
+const NAMES_ALL=['SHIFT','SCALE','ARP','UNDO','QUANT','AUTO','LOOP','METRO','TEMPO','PLAY','REC','STOP','D1','D2','PGL','PGR','R1','R2','R3','OCTDN','OCTUP'];
+const ASK_IN=['ENC_PUSH','ENC_LEFT','ENC_RIGHT','ENC_UP','ENC_DOWN','ENC_TURN'];
+const ACT={PLAY:16,REC:18,STOP:20,LOOP:22,METRO:23,TEMPO:24,UNDO:32,QUANT:34,AUTO:35};
+const CN={};for(const k in ACT)CN[ACT[k]]=k;
+const label=n=>({D1:'the left button under the display',D2:'the second button under the display',PGL:'Page ◀',PGR:'Page ▶',R1:'the top-right button on the left',R2:'the top-right middle button',R3:'the top-right button on the right',OCTDN:'Octave −',OCTUP:'Octave +',
+  ENC_PUSH:'the big encoder: press it straight in',ENC_LEFT:'the big encoder: tilt it left',ENC_RIGHT:'the big encoder: tilt it right',ENC_UP:'the big encoder: tilt it away from you',ENC_DOWN:'the big encoder: tilt it towards you',ENC_TURN:'the big encoder: turn it one click clockwise'}[n]||n);
+let ledMap={},inMap={},mapping=null,shiftHeld=false,kpage=1;const flashUntil={};
+NAMES_ALL.forEach((n,i)=>ledMap[n]=i);// light n = byte n of report 0x80 (measured)
+Object.assign(inMap,{ENC_PUSH:{id:1,byte:4,mask:2},ENC_LEFT:{id:1,byte:2,mask:64},ENC_RIGHT:{id:1,byte:2,mask:128},ENC_UP:{id:1,byte:2,mask:32},ENC_DOWN:{id:1,byte:3,mask:1},ENC_TURN:{id:1,byte:23,turn:1}});// measured on Juho's M32
+const touchMap=[[3,2],[3,4],[3,8],[3,16],[3,32],[3,64],[3,128],[4,1]].map(([byte,mask])=>({byte,mask}));// measured: knob touch bits
+try{const m=JSON.parse(localStorage.getItem('m32hidmap2')||'{}');for(const k in m.inputs||{})if(k.startsWith('ENC'))inMap[k]=m.inputs[k]}catch(e){}
+const saveMap=()=>{try{localStorage.setItem('m32hidmap2',JSON.stringify({leds:ledMap,inputs:inMap,touch:touchMap}))}catch(e){};showMap()};
+function showMap(){const t=touchMap.filter(Boolean).length;$('mapOut').textContent=`Lights: ${Object.keys(ledMap).length} · Encoder moves: ${Object.keys(inMap).length} · Knob touch: ${t} of 8 (built in)\n`+JSON.stringify({touch:touchMap,inputs:inMap})}
+async function sendOut(a){const o=outs[+$('outSel').value];if(!hid||!o)return;const buf=new Uint8Array(o.len);buf.set(a.slice(0,o.len));try{await hid.sendReport(o.id,buf)}catch(e){hidStat('Send failed: '+e.message)}}
+const elOf=n=>document.querySelector(`.dev [data-id="${n}"]`);
+function endMap(t){kAsk?.(-1);if(mapping)elOf(mapping.list?.[mapping.i])?.classList.remove('ask');mapping=null;$('dev').classList.remove('mapping');$('mapMsg').textContent=t||'';syncLights(true)}
+function stepL(){const o=outs[+$('outSel').value];if(!mapping)return;if(mapping.i>=o.len){saveMap();endMap(`Done. ${Object.keys(ledMap).length} lights mapped. They now follow the page.`);return}
+  const a=new Array(o.len).fill(0);a[mapping.i]=+$('lvl').value;sendOut(a);
+  $('mapMsg').textContent=`Light ${mapping.i+1} of ${o.len} is on. Click that button on the drawing, or Skip if nothing lit.`}
+$('mapL').onclick=()=>{if(!hid||!outs.length){hidStat('Connect first.');return}mapping={kind:'L',i:0};ledMap={};$('dev').classList.add('mapping');$('dev').scrollIntoView({behavior:'smooth',block:'center'});stepL()};
+document.addEventListener('click',e=>{if(!mapping||mapping.kind!=='L')return;const t=e.target.closest('.dev [data-id]');if(!t)return;
+  e.preventDefault();e.stopPropagation();for(const k in ledMap)if(ledMap[k]===mapping.i)delete ledMap[k];ledMap[t.dataset.id]=mapping.i;mapping.i++;stepL()},true);
+function stepI(){if(!mapping)return;elOf('ENC')?.classList.remove('ask');
+  if(mapping.i>=mapping.list.length){saveMap();endMap(`Done. ${Object.keys(inMap).length} controls mapped. Try them now.`);return}
+  const n=mapping.list[mapping.i],base=n.startsWith('ENC')?'ENC':n;elOf(base)?.classList.add('ask');mapping.t=performance.now();
+  const lights=new Array(21).fill(0);if(ledMap[n]!=null)lights[ledMap[n]]=127;sendOut(lights);
+  $('mapMsg').textContent=`Press ${label(n)} on the keyboard.`+(hrows.length?'':' (No data from the keyboard yet. If nothing happens, press Skip.)')}
+$('mapI').onclick=()=>{if(!hid){hidStat('Connect first.');return}mapping={kind:'I',i:0,list:ASK_IN};inMap={};$('dev').classList.add('mapping');$('dev').scrollIntoView({behavior:'smooth',block:'center'});stepI()};
+$('mapSkip').onclick=()=>{if(!mapping)return;mapping.i++;mapping.kind==='L'?stepL():mapping.kind==='T'?stepT():stepI()};
+const kAsk=i=>{kEls.forEach((k,j)=>k.classList.toggle('askk',j===i))};
+function stepT(){if(!mapping)return;if(mapping.i>=8){kAsk(-1);saveMap();endMap(`Done. ${touchMap.filter(Boolean).length} of 8 knobs report touch. Touch one to see its setting.`);return}
+  kAsk(mapping.i);mapping.t=performance.now();$('mapMsg').textContent=`Touch knob ${mapping.i+1} (outlined) without turning it, then let go.`}
+
+$('mapStop').onclick=()=>{if(mapping){saveMap();endMap('Stopped. What was mapped so far is kept.')}};
+$('mapCopy').onclick=()=>{navigator.clipboard?.writeText(JSON.stringify({touch:touchMap,inputs:inMap})).then(()=>hidStat('Map copied: paste it to Claude.'),()=>hidStat('Copy blocked: select the text in the box instead.'))};
+function onHidChange(id,p,b,ch){
+  if(id===1)decodeButtons(p,b);
+  if(mapping&&mapping.kind==='T'){if(mapping.wait||performance.now()-mapping.t<250)return;
+    const used=new Set(Object.values(inMap).map(m=>m.byte+':'+(m.mask||'t')));
+    for(const i of ch){if(i<3||i===23)continue;const up=b[i]&~p[i];if(!up)continue;const mask=up&-up;if(used.has(i+':'+mask))continue;
+      if(touchMap.some(t=>t&&t.byte===i&&t.mask===mask))continue;
+      touchMap[mapping.i]={byte:i,mask};mapping.wait=true;$('mapMsg').textContent=`Knob ${mapping.i+1}: byte ${i}, bit ${Math.log2(mask)}. Let go…`;
+      setTimeout(()=>{if(!mapping)return;mapping.wait=false;mapping.i++;stepT()},900);return}return}
+  if(mapping&&mapping.kind==='I'){if(mapping.wait||performance.now()-mapping.t<300)return;const n=mapping.list[mapping.i];
+    for(const i of ch){if(i>=24)continue;const up=b[i]&~p[i];
+      if(n==='ENC_TURN'){if(i<3)continue;inMap[n]={id,byte:i,turn:1}}else if(up&&!(i<3&&(i*8+Math.log2(up&-up))<21)){inMap[n]={id,byte:i,mask:up&-up}}else continue;
+      mapping.wait=true;$('mapMsg').textContent='Got it. Let go…';setTimeout(()=>{if(!mapping)return;mapping.wait=false;mapping.i++;stepI()},900);return}return}
+  for(const n in inMap){const m=inMap[n];if(m.id!==id)continue;
+    if(m.turn){const d=((b[m.byte]-p[m.byte]+128)&255)-128;if(!d)continue;
+      if(shiftHeld){bpm=Math.max(40,Math.min(240,bpm+(d>0?1:-1)));oled('TEMPO',bpm+' BPM');spinEnc(d>0?1:-1)}else turnEnc(d>0?1:-1);continue}
+    if(!(p[m.byte]&m.mask)&&(b[m.byte]&m.mask))hwPress(n)}}
+function decodeButtons(p,b){
+  NAMES_ALL.forEach((n,k)=>{const by=k>>3,m=1<<(k&7),was=p[by]&m,now=b[by]&m;
+    if(!was&&now){if(n==='SHIFT'){shiftHeld=true;syncLights()}else if(!mapping)hwPress(n)}
+    else if(was&&!now&&n==='SHIFT'){shiftHeld=false;syncLights()}});
+  touchMap.forEach((t,i)=>{if(!t)return;const was=!!(p[t.byte]&t.mask),now=!!(b[t.byte]&t.mask);if(was===now)return;
+    kEls[i].classList.toggle('touch',now);if(now&&!mapping){const fn=knobs[i].fn;oled(`K${i+1} ${P[fn].n.toUpperCase()}`,fmt(fn))}})}
+function hwPress(n){flashName(n);
+  if(ACT[n])press(ACT[n]);else if(n==='OCTDN')$('octDn').click();else if(n==='OCTUP')$('octUp').click();
+  else if(n==='ENC_RIGHT'||n==='D2')turnEnc(1);else if(n==='ENC_LEFT'||n==='D1')turnEnc(-1);
+  else if(n==='ENC_PUSH'){loadPreset(pre,true);spinEnc(0);oled('PRESET',PRE[pre][0]+' reloaded')}
+  else if(n==='ENC_UP'||n==='ENC_DOWN'){bpm=Math.max(40,Math.min(240,bpm+(n==='ENC_UP'?5:-5)));spinEnc(0);oled('TEMPO',bpm+' BPM')}
+  else if(n==='SCALE')setScale(!scaleOn);else if(n==='ARP')setArp(!arp);
+  else if(n==='PGL'||n==='PGR'){kpage=Math.max(1,Math.min(4,kpage+(n==='PGR'?1:-1)));oled('KNOB PAGE',kpage+' of 4');syncLights()}
+  else oled(n,'no action yet')}
+function flashName(n){flashUntil[n]=performance.now()+140;syncLights();setTimeout(syncLights,150)}
+let lastSent='',syncQ=false;
+function syncLights(force){if(syncQ&&!force)return;syncQ=true;requestAnimationFrame(()=>{syncQ=false;
+  const max=+$('lvl').value,dim=Math.round(max*.22),now=performance.now(),a=new Array(21).fill(0),fol=$('follow').checked;
+  for(const n in ledMap){let v=0;if(fol){
+      if((ACT[n]&&n!=='REC'&&n!=='AUTO')||['OCTDN','OCTUP','SCALE','ARP','D1','D2','SHIFT'].includes(n))v=dim;
+      if(n==='PGL'&&kpage>1||n==='PGR'&&kpage<4)v=dim;
+      if(n==='SHIFT'&&shiftHeld||n==='SCALE'&&scaleOn||n==='ARP'&&arp)v=max;
+      if((n==='METRO'||n==='PLAY')&&metro)v=max;if(n==='LOOP'&&latch)v=max;
+      if(n==='OCTDN'&&lo<53)v=max;if(n==='OCTUP'&&lo>53)v=max;
+      if(n==='PLAY'&&metro&&beatFlash>now)v=max;else if(n==='PLAY'&&metro)v=Math.round(max*.35);
+      if(flashUntil[n]>now)v=max}
+    a[ledMap[n]]=v;const el=elOf(n);if(el){el.classList.toggle('hwlit',v>=max*.5);el.classList.toggle('hwdim',v>0&&v<max*.5)}}
+  if(!hid||mapping)return;const key=a.join();if(key===lastSent&&!force)return;lastSent=key;sendOut(a)})}
+let beatFlash=0;
+/* ---------- scale snap + arpeggiator ---------- */
+let scaleOn=false,arp=false,arpDiv=2,arpIdx=0,arpNote=null,arpT=null;const snapMap=new Map();
+const MAJ=[0,2,4,5,7,9,11];const snap=n=>MAJ.includes(n%12)?n:n-1;
+function setScale(on){scaleOn=on;oled('SCALE',on?'C major: wrong notes snap down':'off');syncLights()}
+function setArp(on){arp=on;clearTimeout(arpT);if(arpNote!=null){stopVoice(arpNote);arpNote=null}
+  if(on){initAudio();arpIdx=0;arpTick()}else for(const [n,v] of held)startVoice(n,v);
+  oled('ARP',on?`up · ${{1:'1/4',2:'1/8',4:'1/16'}[arpDiv]} · ${bpm} BPM`:'off');syncLights()}
+function arpTick(){if(!arp)return;if(arpNote!=null){stopVoice(arpNote);arpNote=null}
+  const ns=[...held.keys()].sort((a,b)=>a-b);if(ns.length){const n=ns[arpIdx++%ns.length];startVoice(n,held.get(n));arpNote=n}else arpIdx=0;
+  arpT=setTimeout(arpTick,60000/bpm/arpDiv)}
+function keyOn(a,v){const n=scaleOn?snap(a):a;snapMap.set(a,n);noteOn(n,v)}
+function keyOff(a){const n=snapMap.has(a)?snapMap.get(a):a;snapMap.delete(a);noteOff(n)}
+$('follow').onchange=()=>syncLights(true);
+let access=null;
+function refresh(){
+  const sel=$('dev2'),cur=sel.value,ins=[...access.inputs.values()];
+  sel.innerHTML='<option value="all">All inputs</option>'+ins.map(()=>'<option></option>').join('');
+  ins.forEach((inp,k)=>{const o=sel.options[k+1];o.value=inp.id;o.textContent=inp.name||'MIDI input'});
+  sel.value=[...sel.options].some(o=>o.value===cur)?cur:'all';for(const inp of ins)inp.onmidimessage=onMsg;
+  led.className='led'+(ins.length?' on':'');
+  dawHello();
+}
+if(!navigator.requestMIDIAccess){$('stat').textContent='No Web MIDI in this browser. Use Chrome or Edge.';led.className='led err'}
+else navigator.requestMIDIAccess({sysex:false}).then(a=>{access=a;a.onstatechange=refresh;refresh()})
+  .catch(()=>{led.className='led err';$('stat').textContent='MIDI is blocked here. Open the downloaded .html file in Chrome or Edge.'});
+
+const cv=$('scope'),cx=cv.getContext('2d');let buf=null;
+const sizeScope=()=>{const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d};
+const scopeRO=new ResizeObserver(sizeScope);scopeRO.observe(cv);
+function frame(){const W=cv.width,H=cv.height,d=devicePixelRatio||1;cx.clearRect(0,0,W,H);
+  cx.strokeStyle='#ffffff14';cx.lineWidth=d;cx.beginPath();for(let i=1;i<4;i++){cx.moveTo(0,H*i/4);cx.lineTo(W,H*i/4)}cx.stroke();
+  if(an){if(!buf)buf=new Float32Array(an.fftSize);an.getFloatTimeDomainData(buf);
+    let st=0;for(let i=1;i<buf.length/2;i++)if(buf[i-1]<0&&buf[i]>=0){st=i;break}
+    const N=1024;cx.strokeStyle='#ff4f00';cx.lineWidth=2*d;cx.shadowColor='#ff4f00';cx.shadowBlur=8*d;cx.beginPath();
+    for(let i=0;i<N;i++){const x=i/(N-1)*W,y=H/2-buf[st+i]*H*1.2;i?cx.lineTo(x,y):cx.moveTo(x,y)}cx.stroke();cx.shadowBlur=0}
+  requestAnimationFrame(frame)}
+frame();
+/* ---------- live grand staff ---------- */
+const SC=$('staff'),sx=SC.getContext('2d'),SB=$('staffBox');let ev=[],sW=0,sH=0,inkC='#111',dirty=true,lastCol=0;
+const LET=[0,0,1,1,2,3,3,4,4,5,5,6],SHP=[0,1,0,1,0,0,1,0,1,0,1,0];
+const stepOf=n=>(Math.floor(n/12)-1)*7+LET[n%12];
+const sizeStaff=()=>{const r=SC.getBoundingClientRect(),d=devicePixelRatio||1;sW=r.width;sH=r.height;SC.width=sW*d;SC.height=sH*d;dirty=true};
+const staffRO=new ResizeObserver(sizeStaff);staffRO.observe(SC);
+function staffOn(n,v){ev.push({n,v,t0:performance.now(),t1:null});$('staffHint').style.opacity=0;chordUpd();dirty=true}
+function staffOff(n){for(let i=ev.length-1;i>=0;i--)if(ev[i].n===n&&ev[i].t1==null){ev[i].t1=performance.now();break}chordUpd();dirty=true}
+const IV=['unison','minor 2nd','major 2nd','minor 3rd','major 3rd','perfect 4th','tritone','perfect 5th','minor 6th','major 6th','minor 7th','major 7th'];
+const CH=[['0,4,7','major'],['0,3,7','minor'],['0,3,6','diminished'],['0,4,8','augmented'],['0,2,7','sus2'],['0,5,7','sus4'],
+  ['0,4,7,10','7'],['0,4,7,11','maj7'],['0,3,7,10','m7'],['0,3,6,10','m7♭5'],['0,3,6,9','dim7'],['0,4,7,9','6'],['0,3,7,9','m6'],['0,4,7,14','add9'],['0,2,4,7','add9']];
+function chordName(ns){if(!ns.length)return '';if(ns.length===1)return nameOf(ns[0]);
+  const pcs=[...new Set(ns.map(n=>n%12))],low=ns[0]%12;
+  if(pcs.length===1)return NAMES[low]+' octaves';
+  if(ns.length===2){const d=ns[1]-ns[0];return d%12===0?'octave':(d>12?'compound ':'')+IV[d%12]}
+  for(const r of [low,...pcs.filter(p=>p!==low)]){const iv=pcs.map(p=>(p-r+12)%12).sort((a,b)=>a-b).join(',');
+    const m=CH.find(c=>c[0]===iv);if(m)return NAMES[r]+(['7','maj7','m7','m7♭5','dim7','6','m6'].includes(m[1])?m[1]:' '+m[1])+(r!==low?' / '+NAMES[low]:'')}
+  return pcs.length+' notes'}
+let lastChord='';
+function chordUpd(){const ns=[...held.keys()].sort((a,b)=>a-b),c=$('chordName'),t=$('chordNotes');
+  if(ns.length){lastChord=chordName(ns);c.textContent=lastChord;t.textContent=ns.map(nameOf).join(' · ');c.parentElement.style.opacity=1}
+  else c.parentElement.style.opacity=.35}
+function drawStaff(){
+  const now=performance.now();if(now-lastCol>1000){inkC=getComputedStyle(SB).color;lastCol=now}
+  const active=ev.length>0;if(!dirty&&!active){requestAnimationFrame(drawStaff);return}dirty=false;
+  const d=devicePixelRatio||1,W=sW,H=sH;sx.setTransform(d,0,0,d,0,0);sx.clearRect(0,0,W,H);
+  const g=H<220?9:10,yT=Math.round((H-11*g)/2)-g*.5,yE4=yT+4*g,yB=yE4+3*g,yG2=yB+4*g,x0=18,xP=W-28,SPD=85;
+  const yOf=(st,bass)=>bass?yG2-(st-18)*g/2:yE4-(st-30)*g/2;
+  sx.strokeStyle=inkC;sx.fillStyle=inkC;sx.lineCap='round';
+  sx.globalAlpha=.42;sx.lineWidth=1;sx.beginPath();
+  for(let i=0;i<5;i++){const a=Math.round(yT+i*g)+.5,b=Math.round(yB+i*g)+.5;sx.moveTo(x0,a);sx.lineTo(W-14,a);sx.moveTo(x0,b);sx.lineTo(W-14,b)}sx.stroke();
+  sx.globalAlpha=.9;sx.lineWidth=2;sx.beginPath();sx.moveTo(x0,yT);sx.lineTo(x0,yG2);sx.stroke();
+  sx.textBaseline='alphabetic';sx.textAlign='left';
+  const clef=(ch,top,h,x)=>{sx.font='100px "Noto Music"';const m=sx.measureText(ch),k=h/((m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)||100);
+    sx.font=`${100*k}px "Noto Music"`;sx.fillText(ch,x,top+m.actualBoundingBoxAscent*k)};
+  clef('\u{1D11E}',yT-1.7*g,7.4*g,x0+8);clef('\u{1D122}',yB-.05*g,3.3*g,x0+10);
+  sx.globalAlpha=.12;sx.lineWidth=1;sx.beginPath();sx.moveTo(xP+.5,yT-2*g);sx.lineTo(xP+.5,yG2+2*g);sx.stroke();
+  const xMin=x0+g*5.2;ev=ev.filter(e=>{const xe=e.t1==null?xP:xP-(now-e.t1)/1000*SPD;return xe>xMin-g*2});
+  for(const e of ev){const st=stepOf(e.n),bass=e.n<60,y=yOf(st,bass),x=xP-(now-e.t0)/1000*SPD,xe=e.t1==null?xP:xP-(now-e.t1)/1000*SPD,on=e.t1==null;
+    const fade=Math.max(0,Math.min(1,(x-xMin)/(g*6)));if(fade<=0&&xe<xMin)continue;
+    const a=(.55+.45*e.v/127)*Math.max(fade,.15);
+    sx.globalAlpha=on?.5:.13*a;sx.strokeStyle=on?'#ff4f00':inkC;sx.lineWidth=g*.34;
+    if(xe-x>2){sx.beginPath();sx.moveTo(Math.max(x,xMin),y);sx.lineTo(xe,y);sx.stroke()}
+    if(x<xMin)continue;
+    const b0=bass?18:30,t0=b0+8;sx.globalAlpha=.6*fade;sx.strokeStyle=inkC;sx.lineWidth=1;sx.beginPath();
+    if(st<b0)for(let s2=b0-2;s2>=st;s2-=2){const yy=Math.round(yOf(s2,bass))+.5;sx.moveTo(x-g*1.1,yy);sx.lineTo(x+g*1.1,yy)}
+    if(st>t0)for(let s2=t0+2;s2<=st;s2+=2){const yy=Math.round(yOf(s2,bass))+.5;sx.moveTo(x-g*1.1,yy);sx.lineTo(x+g*1.1,yy)}
+    sx.stroke();
+    sx.globalAlpha=on?1:a;sx.fillStyle=on?'#ff4f00':inkC;
+    sx.beginPath();sx.ellipse(x,y,g*.62,g*.45,-.35,0,7);sx.fill();
+    if(on){sx.globalAlpha=.25;sx.beginPath();sx.ellipse(x,y,g*1.05,g*.85,-.35,0,7);sx.fill()}
+    if(SHP[e.n%12]){sx.globalAlpha=on?1:a;sx.font=`${g*2.2}px "Noto Music",serif`;sx.textAlign='center';sx.fillText('\u266F',x-g*1.55,y+g*.75);sx.textAlign='left'}}
+  sx.globalAlpha=1;requestAnimationFrame(drawStaff)}
+requestAnimationFrame(drawStaff);
+document.fonts?.load(`40px "Noto Music"`,'\u{1D11E}').then(()=>dirty=true).catch(()=>{});
+build();renderMap();knobs.forEach((_,i)=>drawKnob(i));setBend(0);setMod(0);renderMon();
+}
+</script>
+</body>
+</html>
